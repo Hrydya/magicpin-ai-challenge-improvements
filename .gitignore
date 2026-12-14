@@ -1,0 +1,68 @@
+# Python
+.venv/
+venv/
+ENV/
+env/
+.venv*
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment and credentials
+.env
+.env.*
+.envrc
+*.local
+*.secret
+*.secrets
+*_history
+.ps_history
+.bash_history
+.zsh_history
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+service-account*.json
+.gcloud/
+.aws/
+.azure/
+
+# Deployment and runtime state
+.fly/
+.railway/
+.vercel/
+.render/
+*.pid
+*.sqlite
+*.sqlite3
+*.db
+
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and local artifacts
+*.log
+logs/
+
+# Coverage and build artifacts
+coverage/
+htmlcov/
+build/
+dist/
+*.egg-info/
+site/
+.cache/
+
+# Generated challenge artifacts are committed; ignore only local scratch files
+*.tmp
+*.bak

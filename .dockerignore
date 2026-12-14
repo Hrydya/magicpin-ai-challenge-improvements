@@ -1,0 +1,14 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.vscode
+.idea
+.env
+.env.*
+!.env.example
+*.log
+STAGE7_EVIDENCE.md

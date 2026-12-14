@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: vera-magicpin
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /v1/healthz
+    envVars:
+      - key: VERA_TEAM_NAME
+        value: TeamA
+      - key: VERA_TEAM_MEMBERS
+        value: TeamA
+      - key: VERA_CONTACT_EMAIL
+        value: hrydya.ug23@nsut.ac.in
+      - key: VERA_LLM_PROVIDER
+        value: gemini
+      - key: VERA_LLM_MODEL
+        value: gemini-2.5-flash
+      - key: VERA_MODEL
+        value: gemini-2.5-flash
+      - key: VERA_LLM_API_KEY
+        sync: false
