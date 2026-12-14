@@ -134,6 +134,19 @@ def _fact_answer(store: ContextStore, conversation_id: str, message: str) -> str
     return None
 
 
+def _dedupe_send_body(store: ContextStore, conversation_id: str, body: str) -> str:
+    """Rephrase a reply if it exactly repeats the conversation's prior outbound text."""
+    if not store.is_last_outbound_body(conversation_id, body):
+        return body
+    if body.startswith("I only handle"):
+        return "Still focused only on the shop task. " + body.split(". ", 1)[-1]
+    if body.startswith("I can continue only"):
+        return "Returning to the shop task: " + body.split(": ", 1)[-1]
+    if body.startswith("The fact from my message:"):
+        return "A direct repeat of the sent fact: " + body.split(": ", 1)[-1]
+    return "Please confirm this concrete next step: " + body
+
+
 def process_reply(store: ContextStore, payload: dict[str, Any]) -> dict[str, Any]:
     """Apply the fixed reply state machine and return a /v1/reply action."""
     conversation_id = str(payload.get("conversation_id") or "")
@@ -214,29 +227,40 @@ def process_reply(store: ContextStore, payload: dict[str, Any]) -> dict[str, Any
 
     if _is_off_topic(low):
         ask = _original_ask(store, conversation_id)
-        store.record_outbound(conversation_id, merchant_id, f"I only handle the shop task, not GST or other admin work. {ask}", "open_ended", received_at)
+        body = _dedupe_send_body(
+            store,
+            conversation_id,
+            f"I only handle the shop task, not GST or other admin work. {ask}",
+        )
+        store.record_outbound(conversation_id, merchant_id, body, "open_ended", received_at)
         return {
             "action": "send",
-            "body": f"I only handle the shop task, not GST or other admin work. {ask}",
+            "body": body,
             "cta": "open_ended",
             "rationale": "Set the task boundary and repeat the original shop ask once.",
         }
 
     fact_answer = _fact_answer(store, conversation_id, message)
     if fact_answer:
-        store.record_outbound(conversation_id, merchant_id, fact_answer, "open_ended", received_at)
+        body = _dedupe_send_body(store, conversation_id, fact_answer)
+        store.record_outbound(conversation_id, merchant_id, body, "open_ended", received_at)
         return {
             "action": "send",
-            "body": fact_answer,
+            "body": body,
             "cta": "open_ended",
             "rationale": "Answer the fact question using only the last grounded outbound sentence.",
         }
 
     ask = _original_ask(store, conversation_id)
-    store.record_outbound(conversation_id, merchant_id, f"I can continue only with the shop task. {ask}", "open_ended", received_at)
+    body = _dedupe_send_body(
+        store,
+        conversation_id,
+        f"I can continue only with the shop task. {ask}",
+    )
+    store.record_outbound(conversation_id, merchant_id, body, "open_ended", received_at)
     return {
         "action": "send",
-        "body": f"I can continue only with the shop task. {ask}",
+        "body": body,
         "cta": "open_ended",
         "rationale": "Unknown or off-task reply; hold the scope and repeat the original ask.",
     }

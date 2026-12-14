@@ -26,6 +26,7 @@ class Situation:
     vocab_allowed: tuple[str, ...]
     shop_fact: str
     active_offer: str | None
+    merchant_metrics: dict[str, Any]
     customer_name: str | None
     digest_item: dict[str, Any] | None
     allowlist: FactAllowlist
@@ -207,6 +208,13 @@ def build_situation(
         digest_item=digest_item,
     )
 
+    perf = merchant.get("performance") or {}
+    merchant_metrics = {
+        key: perf[key]
+        for key in ("views", "calls", "directions", "leads", "ctr")
+        if perf.get(key) is not None
+    }
+
     return Situation(
         category_slug=str(category.get("slug") or ""),
         send_as=send_as,
@@ -222,6 +230,7 @@ def build_situation(
         vocab_allowed=tuple(str(v) for v in (voice.get("vocab_allowed") or [])),
         shop_fact=shop_fact,
         active_offer=_pick_active_offer(merchant),
+        merchant_metrics=merchant_metrics,
         customer_name=(
             str((customer.get("identity") or {}).get("name") or "")
             if customer is not None

@@ -54,6 +54,9 @@ def test_prompt_contains_allowlist_voice_objective_cta_not_raw_dump():
     assert '"voice":' in user_p
     assert '"allowlist":' in user_p
     assert "JIDA Oct 2026, p.14" in user_p
+    assert '"hard_facts":' in user_p
+    assert '"attributed_facts":' in user_p
+    assert '"category_copy_rule":' in user_p
     # Raw merchant/trigger internal fields must not be dumped
     for raw_key in ("conversation_history", "place_id", "suppression_key", "customer_aggregate", "days_remaining"):
         assert raw_key not in user_p

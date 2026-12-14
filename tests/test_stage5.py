@@ -117,3 +117,19 @@ def test_reply_resets_unanswered_counter():
     process_reply(store, _payload("conv_reset", "m_test", "I have a question"))
 
     assert store.get_unanswered_outbound("m_test") == 1
+
+
+def test_repeated_off_topic_reply_is_rephrased_not_verbatim():
+    store = ContextStore()
+    store.open_conversation(
+        "conv_repeat", "m_test", None, "trg_test", "vera",
+        "I only handle the shop task, not GST or other admin work. What next?",
+        "open_ended", "2026-12-14T10:00:00Z",
+    )
+
+    first = process_reply(store, _payload("conv_repeat", "m_test", "Please file my GST"))
+    second = process_reply(store, _payload("conv_repeat", "m_test", "Please file my GST again"))
+
+    assert first["action"] == "send"
+    assert second["action"] == "send"
+    assert second["body"] != first["body"]

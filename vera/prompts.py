@@ -23,40 +23,58 @@ SYSTEM_PROMPT = (
     "8. Return ONLY the final WhatsApp message text, with no quotes or markdown explanations."
 )
 
+CATEGORY_COPY_RULES = {
+    "dentists": "Clinical peer-to-peer: use 'Dr.' naturally, state the trial/source or clinic fact precisely, and avoid guaranteed/cure claims.",
+    "salons": "Warm, friendly and practical: focus on the booking, service, or local opportunity without retail hype.",
+    "restaurants": "Operator-to-operator: name demand, timing, offer, or footfall as an operational choice, not generic marketing.",
+    "gyms": "Coaching tone: diagnose the retention/performance signal and give one short, practical next step.",
+    "pharmacies": "Precise and trustworthy: prioritize correct timing, stock/refill context, and safe follow-through; never make unsupported medical claims.",
+}
+
 
 def _extract_seed_facts(
     sit: Situation,
     trigger: dict[str, Any],
     fallback_body: str,
 ) -> dict[str, Any]:
-    """Extract only concise trigger & situation facts (never raw JSON dumps)."""
+    """Extract curated hard facts and attributed facts (never raw JSON dumps)."""
     payload = trigger.get("payload") or {}
     lines = [ln.strip() for ln in fallback_body.splitlines() if ln.strip()]
-    why_now_summary = lines[1] if len(lines) >= 2 else str(trigger.get("kind") or "")
+    why_now = lines[1] if len(lines) >= 2 else str(trigger.get("kind") or "")
 
-    facts: dict[str, Any] = {
+    hard_facts: list[str] = [why_now, sit.shop_fact]
+    if sit.active_offer:
+        hard_facts.append(f"Active offer: {sit.active_offer}")
+    if sit.locality:
+        hard_facts.append(f"Locality: {sit.locality}")
+    if sit.customer_name:
+        hard_facts.append(f"Customer: {sit.customer_name}")
+
+    slots = payload.get("available_slots") or payload.get("next_session_options") or []
+    if isinstance(slots, list):
+        labels = [s.get("label") for s in slots if isinstance(s, dict) and s.get("label")]
+        if labels:
+            hard_facts.append("Available slots: " + " / ".join(str(x) for x in labels[:2]))
+
+    attributed_facts: list[str] = []
+    if sit.digest_item:
+        title = sit.digest_item.get("title")
+        source = sit.digest_item.get("source")
+        trial_n = sit.digest_item.get("trial_n")
+        if title:
+            attributed_facts.append(f"Digest headline: {title}")
+        if trial_n is not None:
+            attributed_facts.append(f"Study size: {trial_n} participants")
+        if source:
+            attributed_facts.append(f"Source: {source}")
+
+    return {
         "trigger_kind": str(trigger.get("kind") or ""),
         "salutation": sit.salutation,
         "business_name": sit.business_name,
-        "locality": sit.locality,
-        "why_now_fact": why_now_summary,
-        "shop_fact": sit.shop_fact,
+        "hard_facts": hard_facts[:5],
+        "attributed_facts": attributed_facts[:4],
     }
-    if sit.active_offer:
-        facts["active_offer"] = sit.active_offer
-    if sit.customer_name:
-        facts["customer_name"] = sit.customer_name
-    if sit.digest_item:
-        facts["digest_item"] = {
-            k: sit.digest_item[k]
-            for k in ("title", "source", "trial_n", "summary", "actionable")
-            if sit.digest_item.get(k) is not None
-        }
-    if payload.get("available_slots"):
-        facts["available_slots"] = [
-            s.get("label") for s in payload["available_slots"] if isinstance(s, dict)
-        ]
-    return facts
 
 
 def build_composer_prompt(
@@ -84,6 +102,7 @@ def build_composer_prompt(
         "cta_instruction": cta_instruction,
         "voice": {
             "category": sit.category_slug,
+            "category_copy_rule": CATEGORY_COPY_RULES.get(sit.category_slug, "Warm, practical, operator-focused and specific."),
             "tone": sit.tone,
             "register": sit.register,
             "language": "Hindi-English mix (natural Hinglish)" if sit.use_hinglish else "English",

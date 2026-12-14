@@ -264,3 +264,17 @@ def test_tick_end_to_end_uses_stage3_composed_messages():
     pizza_ipl_body = resp2.json()["actions"][0]["body"]
     assert "DC vs MI" in pizza_ipl_body
     assert "-12% covers" in pizza_ipl_body
+
+
+def test_validate_rejects_real_number_attached_to_wrong_metric_label():
+    cat = json.loads((DATASET_DIR / "categories" / "dentists.json").read_text(encoding="utf-8"))
+    merchants = json.loads((DATASET_DIR / "merchants_seed.json").read_text(encoding="utf-8"))["merchants"]
+    merchant = next(m for m in merchants if m["merchant_id"] == "m_001_drmeera_dentist_delhi")
+    triggers = json.loads((DATASET_DIR / "triggers_seed.json").read_text(encoding="utf-8"))["triggers"]
+    trigger = next(t for t in triggers if t["id"] == "trg_001_research_digest_dentists")
+    sit = build_situation(cat, merchant, trigger)
+
+    bad = "Dr. Meera,\n2410 calls were logged.\nThis shop fact needs one clear metric.\nWant me to draft the next step?"
+    result = validate_message(bad, "open_ended", "vera", sit)
+    assert result.valid is False
+    assert any(error.startswith("metric_mislabel:") for error in result.errors)

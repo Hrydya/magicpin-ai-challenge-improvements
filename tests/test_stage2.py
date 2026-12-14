@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from vera.app import app, store
-from vera.planner import plan_tick_actions
+from vera.planner import compute_fire_score, plan_tick_actions
 from vera.policy import evaluate_trigger_eligibility
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -516,3 +516,62 @@ def test_tick_all_25_seed_triggers_completes_well_under_30_seconds():
     merchant_ids = [a["merchant_id"] for a in actions]
     assert len(merchant_ids) == len(set(merchant_ids))
     assert len(actions) == 10
+
+
+def test_fire_score_rejects_placeholder_only_trigger_and_accepts_resolved_fact():
+    weak = {
+        "id": "trg_placeholder",
+        "scope": "merchant",
+        "kind": "perf_dip",
+        "source": "internal",
+        "merchant_id": "m_test",
+        "payload": {"placeholder": True, "metric_or_topic": "perf_dip"},
+        "urgency": 5,
+        "suppression_key": "weak",
+        "expires_at": "2026-06-01T00:00:00Z",
+    }
+    strong = {
+        "id": "trg_strong",
+        "scope": "merchant",
+        "kind": "perf_dip",
+        "source": "internal",
+        "merchant_id": "m_test",
+        "payload": {"metric": "calls", "delta_pct": -0.24, "window_days": 7},
+        "urgency": 4,
+        "suppression_key": "strong",
+        "expires_at": "2026-06-01T00:00:00Z",
+    }
+    merchant = {
+        "merchant_id": "m_test",
+        "performance": {"calls": 12, "views": 800, "delta_7d": {"calls_pct": -0.24}},
+    }
+    category = {"slug": "dentists", "peer_stats": {"avg_calls_30d": 18}}
+
+    weak_score = compute_fire_score(weak, merchant, category, None)
+    strong_score = compute_fire_score(strong, merchant, category, None)
+
+    assert weak_score < 8
+    assert strong_score >= 8
+
+
+def test_fire_score_prefers_resolved_deadline_over_generic_curiosity():
+    merchant = {"merchant_id": "m_test", "performance": {"calls": 12}, "category_slug": "dentists"}
+    category = {"slug": "dentists", "digest": [{"id": "d1", "title": "Verified item", "source": "JIDA"}]}
+    deadline = {
+        "id": "trg_deadline",
+        "scope": "merchant",
+        "kind": "renewal_due",
+        "payload": {"deadline_iso": "2026-05-01T00:00:00Z", "renewal_amount": 499},
+        "urgency": 5,
+        "expires_at": "2026-06-01T00:00:00Z",
+    }
+    curiosity = {
+        "id": "trg_curiosity",
+        "scope": "merchant",
+        "kind": "curious_ask_due",
+        "payload": {},
+        "urgency": 5,
+        "expires_at": "2026-06-01T00:00:00Z",
+    }
+
+    assert compute_fire_score(deadline, merchant, category, None) > compute_fire_score(curiosity, merchant, category, None)

@@ -54,6 +54,8 @@ KIND_PRIORITY_TIER: dict[str, int] = {
     "dormant_with_vera": 10,
 }
 
+FIRE_SCORE_MIN = 8
+
 BINARY_CTA_KINDS: set[str] = {
     "renewal_due",
     "gbp_unverified",
@@ -100,6 +102,89 @@ def compute_priority_key(trigger: dict[str, Any]) -> tuple[int, int, float, str]
     neg_exp_ts = -exp_dt.timestamp() if exp_dt is not None else float("-inf")
     trigger_id = str(trigger.get("id") or "")
     return (tier, urgency, neg_exp_ts, trigger_id)
+
+
+def compute_fire_score(
+    trigger: dict[str, Any],
+    merchant: dict[str, Any] | None,
+    category: dict[str, Any] | None,
+    customer: dict[str, Any] | None,
+) -> int:
+    """Score whether a trigger has a concrete, message-worthy reason to fire.
+
+    This is a restraint layer, not a replacement for eligibility. It penalizes
+    generated placeholder payloads and rewards facts linked to live contexts.
+    """
+    kind = str(trigger.get("kind") or "")
+    payload = trigger.get("payload") or {}
+    merchant = merchant or {}
+    category = category or {}
+    customer = customer or {}
+
+    if payload.get("placeholder") is True:
+        return 0
+
+    score = 0
+
+    if kind in {"regulation_change", "supply_alert", "renewal_due"}:
+        score += 28
+        if any(payload.get(k) is not None for k in ("deadline_iso", "days_remaining", "due_date", "expires_at")):
+            score += 18
+        if payload.get("renewal_amount") is not None:
+            score += 10
+    elif kind in {"recall_due", "appointment_tomorrow", "chronic_refill_due", "trial_followup", "wedding_package_followup", "customer_lapsed_soft", "customer_lapsed_hard"}:
+        score += 24
+        if customer:
+            score += 16
+        if payload.get("available_slots") or payload.get("service_due") or payload.get("due_date") or payload.get("molecule_list"):
+            score += 12
+    elif kind in {"perf_dip", "seasonal_perf_dip", "perf_spike"}:
+        metric = payload.get("metric")
+        perf = merchant.get("performance") or {}
+        if metric and metric in perf:
+            score += 28
+        elif payload.get("delta_pct") is not None:
+            score += 20
+        if payload.get("delta_pct") is not None:
+            score += 8
+    elif kind == "gbp_unverified":
+        identity = merchant.get("identity") or {}
+        score += 24 if identity.get("verified") is False else 12
+    elif kind in {"active_planning_intent", "competitor_opened", "review_theme_emerged", "winback_eligible"}:
+        score += 16
+        if kind == "competitor_opened" and any(payload.get(k) is not None for k in ("competitor_name", "their_offer", "distance_km")):
+            score += 18
+        if kind == "review_theme_emerged" and (payload.get("theme") or merchant.get("review_themes")):
+            score += 18
+        if kind == "winback_eligible" and (merchant.get("customer_aggregate") or {}).get("lapsed_90d_plus") is not None:
+            score += 16
+        if kind == "active_planning_intent" and (payload.get("service") or payload.get("offer_title") or merchant.get("offers")):
+            score += 16
+    elif kind in {"research_digest", "research_digest_release", "cde_opportunity", "supply_alert", "regulation_change"}:
+        linked_id = next((payload[k] for k in ("top_item_id", "digest_item_id", "alert_id") if isinstance(payload.get(k), str)), None)
+        digest = category.get("digest") or []
+        resolved = any(isinstance(item, dict) and item.get("id") == linked_id for item in digest)
+        score += 26 if resolved else 8
+    elif kind in {"category_seasonal", "festival_upcoming", "ipl_match_today"}:
+        score += 10
+        if payload.get("trends") or payload.get("festival") or payload.get("season"):
+            score += 14
+        if merchant.get("offers"):
+            score += 8
+    elif kind == "milestone_reached":
+        score += 12
+        if payload.get("metric") or payload.get("value_now") is not None:
+            score += 16
+    else:
+        score += 6
+        if payload.get("days_since_last_merchant_message") is not None:
+            score += 14
+        if payload.get("question") or payload.get("topic"):
+            score += 8
+
+    urgency = int(trigger.get("urgency") or 1)
+    score += min(5, max(0, urgency))
+    return max(0, min(100, score))
 
 
 def determine_cta(trigger: dict[str, Any]) -> CtaType:
@@ -221,6 +306,10 @@ def plan_tick_actions(
 
         eligibility = evaluate_trigger_eligibility(store, trigger, now_iso=now_iso)
         if not eligibility.eligible:
+            continue
+
+        fire_score = compute_fire_score(trigger, eligibility.merchant, eligibility.category, eligibility.customer)
+        if fire_score < FIRE_SCORE_MIN:
             continue
 
         rank_key = compute_priority_key(trigger)

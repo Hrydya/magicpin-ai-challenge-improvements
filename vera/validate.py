@@ -150,6 +150,33 @@ def validate_message(
         if norm not in al.allowed_numbers:
             errors.append(f"unallowlisted_number:{m.group(0)}")
 
+    # 5b. Semantic metric relabeling: never attach a real number to the wrong metric label
+    metric_aliases = {
+        "views": ("views", "view"),
+        "calls": ("calls", "call"),
+        "directions": ("directions", "direction requests", "direction request"),
+        "leads": ("leads", "lead"),
+        "ctr": ("ctr", "click rate", "listing click rate"),
+    }
+    for metric_name, aliases in metric_aliases.items():
+        for alias in aliases:
+            pattern = re.compile(rf"(\d[\d,]*(?:\.\d+)?)\s*(?:%\s*)?{re.escape(alias)}\b", re.IGNORECASE)
+            for m in pattern.finditer(text):
+                presented = normalize_num_str(m.group(1))
+                for actual_name, actual_value in situation.merchant_metrics.items():
+                    candidates = {normalize_num_str(str(actual_value))}
+                    if actual_name == "ctr":
+                        if "%" not in m.group(0):
+                            continue
+                        try:
+                            pct = round(float(actual_value) * 100.0, 1)
+                            candidates.add(normalize_num_str(str(pct)))
+                            candidates.add(normalize_num_str(str(round(pct))))
+                        except (TypeError, ValueError):
+                            pass
+                    if presented in candidates and actual_name != metric_name:
+                        errors.append(f"metric_mislabel:{presented}_{alias}_is_{actual_name}")
+
     # 6. Every rupee price must be in allowed prices or numbers from offers/payload
     for m in RUPEE_RE.finditer(text):
         norm_price = normalize_num_str(m.group(1))

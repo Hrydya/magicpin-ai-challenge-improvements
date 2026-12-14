@@ -434,3 +434,11 @@ class ContextStore:
             self._conversations.clear()
             self._merchant_unanswered.clear()
             self._merchant_canned_replies.clear()
+
+    def is_last_outbound_body(self, conversation_id: str, body: str) -> bool:
+        """Return True if body exactly repeats the conversation's last outbound text."""
+        with self._lock:
+            conv = self._conversations.get(conversation_id)
+            if conv is None:
+                return False
+            return bool(body and conv.last_outbound_body == body)
