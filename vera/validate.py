@@ -204,6 +204,9 @@ def validate_message(
     if cta == "binary_yes_no":
         if not re.search(r"\b(yes|stop|confirm)\b", lower):
             errors.append("missing_binary_keywords")
+        if not situation.use_hinglish and not re.search(r"\breply\s+yes\b", lower):
+            if "confirm" not in lower:
+                errors.append("missing_reply_yes_binary_cta")
 
     # 9. Language preference match when Hindi-English mix is requested
     if situation.use_hinglish:

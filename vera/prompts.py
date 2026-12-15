@@ -17,10 +17,12 @@ SYSTEM_PROMPT = (
     "2. Never invent any metric, price, discount, study, citation, or competitor.\n"
     "3. Avoid all listed taboo words/phrases.\n"
     "4. Never include URLs or links.\n"
-    "5. Default structure (4 short lines): (1) Salutation, (2) Why now, (3) This shop fact, (4) Single ask at the very end.\n"
-    "6. Ask at most ONE question, placed ONLY on the final line. Do not add a second question.\n"
-    "7. Match the requested language style exactly (if Hindi-English mix, include natural Hinglish words).\n"
-    "8. Return ONLY the final WhatsApp message text, with no quotes or markdown explanations."
+    "5. Default structure (4 short lines): (1) Salutation, (2) Why now and consequence, (3) Merchant-specific proof, (4) One clear ask.\n"
+    "6. Preserve exact semantic metric labels: calls are calls, CTR is listing click rate, views are views, leads are leads.\n"
+    "7. Use at most 3-5 relevant facts; ignore private or unrelated facts and any digest detail not linked to this trigger.\n"
+    "8. Ask at most ONE question, placed ONLY on the final line. Do not add a second question.\n"
+    "9. Match the requested language style exactly (if Hindi-English mix, include natural Hinglish words).\n"
+    "10. Return ONLY the final WhatsApp message text, with no quotes or markdown explanations."
 )
 
 CATEGORY_COPY_RULES = {
@@ -72,8 +74,13 @@ def _extract_seed_facts(
         "trigger_kind": str(trigger.get("kind") or ""),
         "salutation": sit.salutation,
         "business_name": sit.business_name,
-        "hard_facts": hard_facts[:5],
-        "attributed_facts": attributed_facts[:4],
+        "hard_facts": hard_facts[:3],
+        "attributed_facts": attributed_facts[:2],
+        "context_attributed_facts": attributed_facts[:2],
+        "unavailable_facts": [
+            "Unrelated merchant/customer private details",
+            "Unlinked competitor claims, invented offers, and unsupported medical claims",
+        ],
     }
 
 

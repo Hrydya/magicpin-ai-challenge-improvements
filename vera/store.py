@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from threading import RLock
 from typing import Any, Literal
+import json
+import os
 
 Scope = Literal["category", "merchant", "customer", "trigger"]
 VALID_SCOPES: tuple[Scope, ...] = ("category", "merchant", "customer", "trigger")
@@ -90,8 +92,9 @@ class ConversationState:
 class ContextStore:
     """Thread-safe in-memory store for contexts, conversations, suppressions, and opt-outs."""
 
-    def __init__(self) -> None:
+    def __init__(self, state_path: str | None = None) -> None:
         self._lock = RLock()
+        self._state_path = state_path
         self._contexts: dict[tuple[Scope, str], StoredContext] = {}
         self._sent_suppression_keys: set[str] = set()
         self._suppressed_merchants: set[str] = set()

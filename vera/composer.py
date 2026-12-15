@@ -419,15 +419,15 @@ def _compose_merchant_message(
     if kind == "active_planning_intent":
         topic = str(payload.get("intent_topic") or "your new plan").replace("_", " ")
         offer_bit = f" Building around '{sit.active_offer}' in {sit.locality}:" if sit.active_offer else f" Starter plan for {sit.business_name} ({sit.locality}):"
-        step1 = "- First: lock the service + price and publish on your Google Business Profile."
-        step2 = "- Next: send a short WhatsApp broadcast to your active roster."
+        step1 = "Lock the service and price; publish it on your Google Business Profile."
+        step2 = "Then share a short WhatsApp post with active customers."
         ask_line = _hinglish_ask(
             cta,
             "Reply YES to confirm and I'll prepare the draft copy now, or STOP to hold.",
             "Draft copy abhi ready karun? Confirm karne ke liye YES ya STOP reply karein.",
             sit,
         )
-        body = f"{name_line}\nHere is the concrete next step for {topic}.{offer_bit}\n{step1}\n{step2}\n{ask_line}"
+        body = f"{name_line}\nHere is the concrete next step for {topic}.{offer_bit}\n{step1} {step2}\n{ask_line}"
         return body, [sit.salutation, topic, sit.business_name, ask_line], "binary_yes_no"
 
     if kind == "competitor_opened":
@@ -490,7 +490,7 @@ def _compose_merchant_message(
         ipl_note = ""
         for item in category.get("digest", []):
             if "ipl" in str(item.get("id", "")).lower():
-                ipl_note = " Note: Saturday IPL matches shift orders home (-12% covers), so focus on delivery." if is_weeknight is False else ""
+                ipl_note = " Note: Saturday IPL matches: -12% covers, so focus on delivery." if is_weeknight is False else ""
                 break
         if sit.use_hinglish:
             why_now = f"Aaj {venue} mein {match} hai.{ipl_note}".strip()
@@ -627,9 +627,9 @@ def compose_message(
     cta: CtaType,
     objective: str,
     rationale: str,
-    llm_client: LLMClient | None = None,
+    llm_client: LLMClient | None,
     use_env_llm: bool = True,
-    llm_timeout_seconds: float = 8.0,
+    llm_timeout_seconds: float = 22.0,
 ) -> ComposedMessage:
     """Compose a grounded message using LLM phrasing with strict validation & Stage 3 fallback."""
     fallback = compose_deterministic_fallback(
@@ -674,11 +674,7 @@ def compose_message(
     candidate_body = _clean_llm_output(raw_response)
     candidate_lines = [line.strip() for line in candidate_body.splitlines() if line.strip()]
     kind = str(trigger.get("kind") or "")
-    wrong_shape = (
-        len(candidate_lines) < 4
-        if kind == "active_planning_intent"
-        else len(candidate_lines) != 4
-    )
+    wrong_shape = len(candidate_lines) != 4
     if wrong_shape:
         return ComposedMessage(
             body=fallback.body,

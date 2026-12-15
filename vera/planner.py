@@ -226,7 +226,7 @@ def compose_action_payload(
     objective: str = "",
     llm_client: LLMClient | None = None,
     use_env_llm: bool = True,
-    llm_timeout_seconds: float = 8.0,
+    llm_timeout_seconds: float = 22.0,
 ) -> dict[str, Any]:
     """Build situation, compose message (LLM + fallback), validate, and return payload fields."""
     if digest_item is None:
@@ -292,7 +292,7 @@ def plan_tick_actions(
 ) -> list[dict[str, Any]]:
     """Evaluate, rank, deduplicate per merchant, compose, and validate actions for /v1/tick."""
     tick_start = time.monotonic()
-    eligible_candidates: list[tuple[tuple[int, int, float, str], dict[str, Any], EligibilityResult]] = []
+    eligible_candidates: list[tuple[tuple[int, int, float, str], dict[str, Any], EligibilityResult, int]] = []
 
     seen_trigger_ids: set[str] = set()
     for trig_id in available_triggers:
@@ -313,15 +313,18 @@ def plan_tick_actions(
             continue
 
         rank_key = compute_priority_key(trigger)
-        eligible_candidates.append((rank_key, trigger, eligibility))
+        eligible_candidates.append((rank_key, trigger, eligibility, fire_score))
 
-    eligible_candidates.sort(key=lambda item: item[0], reverse=True)
+    eligible_candidates.sort(
+        key=lambda item: (item[0][0], item[3], item[0][1], item[0][2], item[0][3]),
+        reverse=True,
+    )
 
     chosen_merchants: set[str] = set()
     chosen_suppression_keys: set[str] = set()
     selected: list[PlannedAction] = []
 
-    for rank_key, trigger, eligibility in eligible_candidates:
+    for rank_key, trigger, eligibility, _fire_score in eligible_candidates:
         if len(selected) >= max_actions:
             break
 
@@ -373,8 +376,8 @@ def plan_tick_actions(
         return []
 
     resolved_client = llm_client if llm_client is not None else (get_default_llm_client() if use_env_llm else None)
-    remaining_budget = max(1.0, 20.0 - (time.monotonic() - tick_start))
-    per_call_timeout = min(8.0, remaining_budget)
+    remaining_budget = max(1.0, 25.0 - (time.monotonic() - tick_start))
+    per_call_timeout = min(22.0, remaining_budget)
 
     def _compose_one(plan: PlannedAction) -> dict[str, Any]:
         return compose_action_payload(

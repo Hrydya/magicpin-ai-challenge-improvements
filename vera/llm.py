@@ -70,7 +70,7 @@ def load_llm_config_from_env() -> EnvLLMConfig | None:
 
     model = os.getenv("VERA_LLM_MODEL", "").strip() or DEFAULT_MODELS[provider]
     try:
-        timeout = float(os.getenv("VERA_LLM_TIMEOUT", "8.0"))
+        timeout = float(os.getenv("VERA_LLM_TIMEOUT", "22.0"))
     except ValueError:
         timeout = 8.0
     ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
