@@ -1,26 +1,145 @@
-# Vera — Merchant Engagement Decision Engine
+# Vera Merchant Engagement Engine
 
-## Approach
+Vera is a FastAPI service built for the Magicpin AI Challenge. It decides when a merchant or customer should receive a proactive WhatsApp message, then produces a concise, grounded message using the supplied category, merchant, customer, and trigger contexts.
 
-Vera is a stateful, fact-grounded WhatsApp engagement engine. It stores versioned category, merchant, customer, and trigger contexts in memory; applies hard expiry, consent, digest-link, suppression, open-conversation, unanswered-turn, and per-merchant caps before ranking candidates; and composes at most one grounded action per eligible merchant per tick.
+Live deployment: https://magicpin-ai-challenge-improvements.onrender.com  
+Improvement repository: https://github.com/Hrydya/magicpin-ai-challenge-improvements  
+Original repository: https://github.com/Hrydya/magicpin-ai-challenge
 
-Messages use a fixed default structure: recipient name, trigger relevance, one merchant-specific fact, and one final low-friction ask. Category tone and Hinglish preferences are resolved from context. The composer builds a closed fact allowlist from the active four contexts and uses it for deterministic fallbacks and post-model validation.
+## What Vera Does
 
-## Reliability and Tradeoffs
+The service checks the context before sending anything:
 
-- **Hard gates over scores:** policy eligibility is never overridden by ranking or LLM quality.
-- **No invented claims:** numbers, prices, dates, sources, offers, and entities are checked against the allowlist. URL and category-taboo output is rejected.
-- **Model optional:** LLM output is temperature-zero and time-bounded; failures and invalid phrasing use deterministic templates. API credentials come only from environment variables.
-- **Reply safety:** canned auto-replies receive one human check and then end; stop/abuse suppresses the merchant; commitments move to the next concrete step; bare acknowledgement repeats and confirms action; off-topic messages are bounded and return to the shop task.
-- **Memory only:** contexts and conversations persist until `/v1/teardown` or process restart.
+- trigger expiry and merchant/category existence
+- customer consent and matching reminder scope
+- opt-out and suppression keys
+- open conversations and unanswered-turn limits
+- per-merchant and per-suppression deduplication
+- digest links and trigger relevance
+
+Eligible candidates are ranked using urgency and fire score. The stronger deadline, renewal, recall, performance, verification, planning, review, and resolved research signals are considered before weaker or generic triggers. Vera sends at most one decisive action per merchant per tick.
+
+## Message Composition
+
+A message is built from a closed fact allowlist extracted only from the active contexts. The default format is:
+
+1. owner or customer-facing salutation
+2. why the action matters now
+3. one merchant-specific fact
+4. one clear ask
+
+The composer supports deterministic templates and optional Gemini phrasing. Gemini receives curated facts, category voice, the objective, and a single CTA. Temperature is set to zero, calls are time-bounded, and invalid or unsupported output falls back to the deterministic composer.
+
+Validation rejects:
+
+- fabricated numbers, prices, offers, dates, or citations
+- unsupported competitor details
+- category taboo phrases and URLs
+- wrong metric labels
+- incorrect sender type
+- multiple or misplaced questions
+
+## API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/v1/healthz` | liveness and context counts |
+| `GET` | `/v1/metadata` | team, model, contact, and version |
+| `POST` | `/v1/context` | versioned context push |
+| `POST` | `/v1/tick` | evaluate triggers and create actions |
+| `POST` | `/v1/reply` | process a merchant or customer reply |
+| `POST` | `/v1/teardown` | clear test state |
+
+Example health check:
+
+```text
+https://magicpin-ai-challenge-improvements.onrender.com/v1/healthz
+```
+
+Example tick request:
+
+```json
+{
+  "now": "2026-12-15T10:00:00Z",
+  "available_triggers": []
+}
+```
+
+## Reply Handling
+
+Replies are handled as explicit states rather than free-form conversation:
+
+- repeated canned replies: short human check, then end
+- stop or abuse: suppress the merchant and end
+- commitment: perform the concrete next step without requalifying
+- bare "OK": repeat the exact action and ask for confirmation
+- not now: close politely
+- off-topic: set a boundary and return to the original shop task
+- repeated outbound messages: rephrase rather than repeat the same body
+
+## Repository Layout
+
+```text
+bot.py                 Public compose entry point
+vera/app.py            FastAPI routes and exception handling
+vera/planner.py        eligibility ranking and tick planning
+vera/policy.py         hard eligibility rules
+vera/facts.py          context allowlist and fact extraction
+vera/situation.py      merchant/category/customer situation
+vera/composer.py       deterministic fallback and Gemini integration
+vera/prompts.py        curated model prompts
+vera/validate.py       factual and style validation
+vera/dialogue.py       reply state handling
+vera/store.py          versioned context and conversation state
+submission.jsonl       30 challenge submission pairs
+dataset/               seed and expanded contexts
+tests/                 stage 1–7 test suites
+judge_simulator.py     challenge replay and Gemini scorer
+```
+
+## Running Locally
+
+Python 3.11 or newer is recommended.
+
+```bash
+python -m pip install -r requirements.txt
+python -m uvicorn vera.app:app --host 127.0.0.1 --port 8080
+```
+
+The service works with deterministic composition without an API key. To enable Gemini, set these environment variables:
+
+```text
+VERA_LLM_PROVIDER=gemini
+VERA_LLM_API_KEY=<your-key>
+VERA_LLM_MODEL=gemini-2.5-flash
+VERA_MODEL=gemini-2.5-flash
+```
+
+Do not commit API keys or `.env` files. Use the hosting provider's secret environment settings instead.
+
+## Tests
+
+Run the complete suite:
+
+```bash
+python -m pytest tests -q
+```
+
+The repository's automated Stage 1–7 suite currently passes **45/45 tests**.
 
 ## Submission Artifacts
 
-- `bot.py`: public `compose(category, merchant, trigger, customer)` entry point.
-- `submission.jsonl`: 30 canonical test-pair compositions.
-- `vera/`: HTTP API, policy, planning, facts, composer, validator, store, and reply dialogue state machine.
-- `dataset/expanded/`: deterministic 50 merchants, 200 customers, 100 triggers, and 30 test pairs.
+- `submission.jsonl` contains 30 test-pair results.
+- `dataset/expanded/` contains 50 merchants, 200 customers, 100 triggers, and 30 test pairs.
+- `STAGE7_EVIDENCE.md` records local and replay verification.
+- `judge_simulator.py` provides warmup, replay, and full Gemini evaluation scenarios.
 
-## Extra Context That Would Help
+## Deployment
 
-A real customer opt-in event, historical conversion by CTA, merchant channel preference, content-approval status, slot inventory, and a measure of repeated-message fatigue would improve timing and reduce unnecessary sends. Current context does not include a production WhatsApp delivery outcome, which is the strongest missing signal for engagement optimization.
+The public deployment uses a Docker Web Service on Render. The Docker image and health check are configured in `Dockerfile` and `render.yaml`. Environment variables are added through Render, while the Gemini key remains a server-side secret.
+
+## Tradeoffs
+
+The challenge environment uses in-memory state, so contexts and conversation state are retained until process restart or teardown. This is sufficient for the test contract, but production deployment would benefit from durable storage for suppression keys and open conversations.
+
+A real deployment would also benefit from delivery outcomes, CTA conversion history, customer channel preferences, approved copy, live slot inventory, and repeated-message fatigue measurements. Those signals were not available in the supplied challenge contexts.
